@@ -56,6 +56,15 @@ def require_csrf():
 def page(content):
     return render_template_string(PAGE, content=content)
 
+@app.after_request
+def security_headers(response):
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    return response
+
 with connect() as c:
     c.execute("""CREATE TABLE IF NOT EXISTS links(
         token_hash TEXT PRIMARY KEY, session_id TEXT NOT NULL,
@@ -117,8 +126,8 @@ def revoke(token):
     require_csrf()
     now = datetime.now(timezone.utc).isoformat()
     with connect() as c:
-        cur = c.execute("UPDATE links SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL",
-                        (now, digest(token)))
+        cur = c.execute("UPDATE links SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL AND expires_at>?",
+                        (now, digest(token), now))
         if cur.rowcount != 1:
             abort(410, "This link was already used.")
     if session.get("sid") == row["session_id"]:
